@@ -1,4 +1,28 @@
-import { runYosys } from './yosys/bundle.js';
+// YoWASP requests one large module. Serve it from same-origin chunks so each
+// exported asset fits static hosts' per-file limits.
+const nativeFetch = self.fetch.bind(self);
+self.fetch = async (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input, self.location.href);
+  const moduleUrl = new URL('./yosys/yosys.core.wasm', self.location.href);
+  if (url.href !== moduleUrl.href) return nativeFetch(input, options);
+  const manifestResponse = await nativeFetch(`${moduleUrl.href}.manifest.json`, options);
+  if (!manifestResponse.ok) throw new Error('Could not load the compiler manifest.');
+  const { size, chunks } = await manifestResponse.json();
+  if (!Number.isSafeInteger(size) || size <= 0 || !Array.isArray(chunks) || !chunks.length ||
+      !chunks.every((name, index) => name === `yosys.core.wasm.part${index}`)) {
+    throw new Error('Invalid compiler manifest.');
+  }
+  const buffers = await Promise.all(chunks.map(async name => {
+    const response = await nativeFetch(new URL(name, moduleUrl), options);
+    if (!response.ok) throw new Error('Could not load a compiler asset.');
+    return response.arrayBuffer();
+  }));
+  const blob = new Blob(buffers, { type: 'application/wasm' });
+  if (blob.size !== size) throw new Error('Compiler assets are incomplete.');
+  return new Response(blob, { headers: { 'Content-Type': 'application/wasm', 'Content-Length': String(size) } });
+};
+
+const yosys = import('./yosys/bundle.js');
 
 self.onmessage = async ({ data: { source, top } }) => {
   let diagnostics = '';
@@ -7,6 +31,7 @@ self.onmessage = async ({ data: { source, top } }) => {
   try {
     if (!/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(top)) throw new Error('Enter a valid simple Verilog top module name.');
     const script = `read_verilog input.v; hierarchy -check -top ${top}; proc; opt; write_verilog -noattr output.v; flatten; opt; write_json circuit.json`;
+    const { runYosys } = await yosys;
     const files = await runYosys(['-Q', '-T', '-p', script], { 'input.v': source }, { stdout: collect, stderr: collect, fetchProgress: () => {} });
     self.postMessage({ netlist: files['output.v'], circuit: files['circuit.json'], diagnostics });
   } catch (error) {
