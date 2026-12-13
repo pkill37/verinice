@@ -1,0 +1,32 @@
+{
+  "name": "hdl-explorer",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next dev",
+    "postinstall": "node scripts/copy-yosys.mjs",
+    "prebuild": "node scripts/copy-yosys.mjs",
+    "predev": "node scripts/copy-yosys.mjs",
+    "test": "npm run build && node tests/browser.mjs"
+  },
+  "dependencies": {
+    "@silimate/netlistsvg": "1.1.4",
+    "@yowasp/yosys": "0.71.188-dev.1267",
+    "anser": "2.3.2",
+    "dompurify": "3.5.1",
+    "elkjs": "0.12.2",
+    "highlight.js": "11.12.0",
+    "next": "16.5.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.5",
+    "@types/react": "19.2.8",
+    "@types/react-dom": "19.2.3",
+    "playwright": "1.66.0",
+    "typescript": "5.9.3"
+  }
+}
