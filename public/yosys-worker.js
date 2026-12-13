@@ -27,14 +27,30 @@ const yosys = import('./yosys/bundle.js');
 self.onmessage = async ({ data: { source, top } }) => {
   let diagnostics = '';
   const decoder = new TextDecoder();
-  const collect = bytes => { if (bytes) diagnostics += decoder.decode(bytes, { stream: true }); };
+  let pending = '';
+  let lastProgress = 0;
+  const flushProgress = () => {
+    if (pending) { self.postMessage({ type: 'progress', text: pending }); pending = ''; lastProgress = performance.now(); }
+  };
+  const collect = bytes => {
+    if (!bytes) { flushProgress(); return; }
+    const text = decoder.decode(bytes, { stream: true });
+    diagnostics += text;
+    pending += text;
+    // Yosys runs synchronously inside the worker, so timers cannot flush logs
+    // during synthesis. Send complete lines (or long fragments) immediately.
+    if ((pending.includes('\n') && performance.now() - lastProgress >= 100) || pending.length >= 4096) flushProgress();
+  };
   try {
     if (!/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(top)) throw new Error('Enter a valid simple Verilog top module name.');
     const script = `read_verilog input.v; hierarchy -check -top ${top}; proc; opt; write_verilog -noattr output.v; flatten; opt; write_json circuit.json`;
     const { runYosys } = await yosys;
     const files = await runYosys(['-Q', '-T', '-p', script], { 'input.v': source }, { stdout: collect, stderr: collect, fetchProgress: () => {} });
-    self.postMessage({ netlist: files['output.v'], circuit: files['circuit.json'], diagnostics });
+    const tail = decoder.decode();
+    diagnostics += tail; pending += tail; flushProgress();
+    self.postMessage({ type: 'complete', netlist: files['output.v'], circuit: files['circuit.json'], diagnostics });
   } catch (error) {
-    self.postMessage({ error: diagnostics || (error instanceof Error ? error.message : String(error)) });
+    flushProgress();
+    self.postMessage({ type: 'error', error: diagnostics || (error instanceof Error ? error.message : String(error)) });
   }
 };

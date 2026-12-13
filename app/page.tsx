@@ -16,8 +16,14 @@ const tabs: Tab[] = ['Schematic', 'Netlist', 'Diagnostics'];
 const initialDraft: Draft = { source: examples[0].source, top: examples[0].top };
 
 function Diagnostics({ text }: { text: string }) {
+ const container = useRef<HTMLPreElement>(null);
+ const follow = useRef(true);
+ useEffect(() => {
+  const element = container.current;
+  if (element && follow.current) element.scrollTop = element.scrollHeight;
+ }, [text]);
  const parts = Anser.ansiToJson(text, { remove_empty: true });
- return <pre className="output-text diagnostics" aria-live="polite">{parts.map((part, index) => {
+ return <pre className="output-text diagnostics" aria-live="polite" ref={container} onScroll={event => { const element = event.currentTarget; follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 32; }}>{parts.map((part, index) => {
   const decorations = part.decorations || [];
   return <span key={index} style={{
    color: part.fg ? `rgb(${part.fg})` : undefined,
@@ -150,12 +156,13 @@ export default function Home() {
  function updateDraft(patch: Partial<Draft>) { clearOutput(); setExampleId(''); setDraft(current => ({ ...current, ...patch })); }
  function compile() {
   clearOutput();
-  setRunning(true); setTab('Diagnostics'); setMessage('Loading the compiler and synthesizing your design. The first run downloads compiler assets.');
+  setRunning(true); setTab('Diagnostics'); setMessage('Loading the compiler and synthesizing your design. The first run downloads compiler assets.\n\n');
   try {
    const active = new Worker('./yosys-worker.js', { type: 'module' });
    worker.current = active;
    active.onmessage = ({ data }) => {
     if (worker.current !== active) return;
+    if (data.type === 'progress' && typeof data.text === 'string') { setMessage(current => current + data.text); return; }
     active.terminate(); worker.current = null; setRunning(false);
     if (data.error) { setMessage(data.error); return; }
     if (typeof data.netlist !== 'string' || typeof data.circuit !== 'string') { setMessage('The compiler did not produce the expected output.'); return; }

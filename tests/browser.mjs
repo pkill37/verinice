@@ -133,6 +133,37 @@ try {
  await migration.waitForFunction(() => JSON.parse(localStorage.getItem('hdl-explorer')).drafts.Verilog.top === 'saved_again');
  assert.equal(await migration.evaluate(() => JSON.parse(localStorage.getItem('hdl-explorer')).drafts.VHDL.source), '-- previous draft');
  await migration.close();
+ const progressPage = await browser.newPage();
+ await progressPage.addInitScript(() => {
+  const RealWorker = window.Worker;
+  window.Worker = class {
+   constructor(url, options) {
+    if (!String(url).endsWith('yosys-worker.js')) return new RealWorker(url, options);
+    this.timers = [];
+   }
+   postMessage({ top }) {
+    const send = (delay, data) => this.timers.push(setTimeout(() => this.onmessage?.({ data }), delay));
+    send(100, { type: 'progress', text: 'Reading Verilog...\n' });
+    send(350, { type: 'progress', text: 'Optimizing design...\n' });
+    if (top === 'fail') send(800, { type: 'error', error: 'Compiler failed.' });
+    else send(800, { type: 'complete', netlist: 'module half_adder; endmodule', circuit: JSON.stringify({ modules: { half_adder: { attributes: { top: '1' }, ports: {}, cells: {}, netnames: {} } } }), diagnostics: 'Reading Verilog...\nOptimizing design...\n' });
+   }
+   terminate() { this.timers.forEach(clearTimeout); }
+  };
+ });
+ await progressPage.goto(`http://127.0.0.1:${server.address().port}/`);
+ await progressPage.getByRole('button', { name: /Synthesize design/ }).click();
+ await progressPage.getByText('Reading Verilog...', { exact: false }).waitFor();
+ assert.equal(await progressPage.getByRole('tab', { name: 'Diagnostics' }).getAttribute('aria-selected'), 'true');
+ await progressPage.getByText('Optimizing design...', { exact: false }).waitFor();
+ assert.match(await progressPage.locator('.diagnostics').textContent(), /Reading Verilog[\s\S]*Optimizing design/);
+ assert.equal(await progressPage.getByRole('tab', { name: 'Diagnostics' }).getAttribute('aria-selected'), 'true');
+ await progressPage.waitForFunction(() => document.getElementById('tab-Schematic').getAttribute('aria-selected') === 'true');
+ await progressPage.getByRole('textbox', { name: 'Top module' }).fill('fail');
+ await progressPage.getByRole('button', { name: /Synthesize design/ }).click();
+ await progressPage.getByText('Compiler failed.').waitFor();
+ assert.equal(await progressPage.getByRole('tab', { name: 'Diagnostics' }).getAttribute('aria-selected'), 'true');
+ await progressPage.close();
  const blocked = await browser.newPage();
  await blocked.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('Storage blocked'); }; });
  await blocked.goto(`http://127.0.0.1:${server.address().port}/`);
