@@ -19,6 +19,12 @@ try {
  browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
  const page = await browser.newPage();
  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+ const desktopLayout = await page.evaluate(() => {
+  const boxes = ['.settings', '.editor', '.output'].map(selector => document.querySelector(selector).getBoundingClientRect());
+  return { lefts: boxes.map(box => box.left), tops: boxes.map(box => box.top), overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+ });
+ assert.ok(desktopLayout.lefts[0] < desktopLayout.lefts[1] && desktopLayout.lefts[1] < desktopLayout.lefts[2], 'Desktop workspace should have three columns');
+ assert.ok(desktopLayout.tops.every(top => top === desktopLayout.tops[0]) && !desktopLayout.overflow);
  const editor = page.getByRole('textbox', { name: 'HDL source code' });
  const overlay = page.locator('.highlight-layer');
  assert.ok(await overlay.locator('.hljs-keyword').count() > 0, 'Verilog keywords should be highlighted');
@@ -45,6 +51,12 @@ try {
  await page.getByRole('button', { name: 'Fit', exact: true }).click();
  await page.waitForFunction(() => { const svg = document.querySelector('.schematic svg'); const view = document.querySelector('.schematic'); const r = svg.getBoundingClientRect(); return r.width <= view.clientWidth && r.height <= view.clientHeight; });
  await page.setViewportSize({ width: 390, height: 844 });
+ const mobileLayout = await page.evaluate(() => {
+  const boxes = ['.settings', '.editor', '.output'].map(selector => document.querySelector(selector).getBoundingClientRect());
+  return { tops: boxes.map(box => box.top), bottoms: boxes.map(box => box.bottom), overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+ });
+ assert.ok(mobileLayout.bottoms[0] <= mobileLayout.tops[1] && mobileLayout.bottoms[1] <= mobileLayout.tops[2], 'Mobile workspace should stack without overlap');
+ assert.equal(mobileLayout.overflow, false, 'Mobile workspace should not overflow horizontally');
  await page.waitForFunction(() => { const svg = document.querySelector('.schematic svg'); const view = document.querySelector('.schematic'); const r = svg.getBoundingClientRect(); return r.width <= view.clientWidth && r.height <= view.clientHeight; });
  await page.setViewportSize({ width: 1280, height: 720 });
  await page.getByRole('tab', { name: 'Diagnostics' }).click();
