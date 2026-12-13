@@ -84,33 +84,25 @@ try {
  assert.ok(scrollable.contentWidth > scrollable.width, 'Long netlist lines should scroll horizontally');
  assert.ok((await netlist.textContent()).includes(longName));
  await page.getByRole('combobox', { name: 'EXAMPLE' }).selectOption('half_adder');
- await page.getByRole('textbox', { name: 'Top module or entity' }).fill('missing');
+ await page.getByRole('textbox', { name: 'Top module' }).fill('missing');
  await page.getByRole('button', { name: /Synthesize design/ }).click();
  await page.getByRole('tabpanel').getByText(/not found/i).waitFor({ timeout: 120000 });
  assert.doesNotMatch(await page.getByRole('tabpanel').textContent(), /\x1b\[/);
- await page.getByRole('combobox', { name: 'LANGUAGE' }).selectOption('VHDL');
- assert.ok(await overlay.locator('.hljs-keyword').count() > 0, 'VHDL keywords should be highlighted');
- assert.ok(await overlay.locator('.hljs-comment').count() > 0, 'VHDL comments should be highlighted');
- await page.getByRole('textbox', { name: 'HDL source code' }).fill('-- saved VHDL');
  await page.reload();
- assert.equal(await page.getByRole('textbox', { name: 'HDL source code' }).inputValue(), '-- saved VHDL');
- await page.getByRole('button', { name: /Synthesize design/ }).click();
- await page.getByRole('tabpanel').getByText(/VHDL synthesis is not available/).waitFor();
- await page.getByRole('combobox', { name: 'LANGUAGE' }).selectOption('Verilog');
- assert.equal(await page.getByRole('textbox', { name: 'Top module or entity' }).inputValue(), 'missing');
+ assert.equal(await page.getByRole('textbox', { name: 'Top module' }).inputValue(), 'missing');
  await page.getByRole('combobox', { name: 'EXAMPLE' }).selectOption('half_adder');
- assert.equal(await page.getByRole('textbox', { name: 'Top module or entity' }).inputValue(), 'half_adder');
+ assert.equal(await page.getByRole('textbox', { name: 'Top module' }).inputValue(), 'half_adder');
  // Selecting an example immediately updates the draft and clears prior output.
  await page.getByRole('combobox', { name: 'EXAMPLE' }).selectOption('full_adder');
- assert.equal(await page.getByRole('textbox', { name: 'Top module or entity' }).inputValue(), 'full_adder');
+ assert.equal(await page.getByRole('textbox', { name: 'Top module' }).inputValue(), 'full_adder');
  assert.match(await editor.inputValue(), /module full_adder/);
  await editor.fill('// edited draft');
  assert.equal(await page.getByRole('combobox', { name: 'EXAMPLE' }).inputValue(), '');
  await page.getByRole('combobox', { name: 'EXAMPLE' }).selectOption('full_adder');
  assert.match(await editor.inputValue(), /module full_adder/);
- for (const [id, top] of [['full_adder', 'full_adder'], ['mux2', 'mux2'], ['counter', 'counter'], ['register', 'register4']]) {
+ for (const [id, top] of [['full_adder', 'full_adder'], ['mux2', 'mux2'], ['counter', 'counter'], ['register', 'register4'], ['shift_register', 'shift_register'], ['alu', 'alu4'], ['edge_detector', 'edge_detector'], ['dual_port_ram', 'dual_port_ram_asynchronous_behavioral']]) {
   await page.getByRole('combobox', { name: 'EXAMPLE' }).selectOption(id);
-  assert.equal(await page.getByRole('textbox', { name: 'Top module or entity' }).inputValue(), top);
+  assert.equal(await page.getByRole('textbox', { name: 'Top module' }).inputValue(), top);
   await page.getByRole('button', { name: /Synthesize design/ }).click();
   await page.locator('.schematic svg').waitFor({ timeout: 120000 });
   if (id === 'register') {
@@ -123,23 +115,28 @@ try {
   await page.getByRole('tab', { name: 'Netlist' }).click();
   assert.match(await page.getByRole('tabpanel').innerText(), new RegExp(`module ${top}\\b`));
  }
- await page.getByRole('combobox', { name: 'LANGUAGE' }).selectOption('VHDL');
- assert.equal(await page.getByRole('textbox', { name: 'HDL source code' }).inputValue(), '-- saved VHDL');
- for (const [id, top] of [['half_adder', 'half_adder'], ['full_adder', 'full_adder'], ['mux2', 'mux2'], ['counter', 'counter'], ['register', 'register4']]) {
-  await page.getByRole('combobox', { name: 'EXAMPLE' }).selectOption(id);
-  assert.equal(await page.getByRole('textbox', { name: 'Top module or entity' }).inputValue(), top);
-  assert.match(await page.getByRole('textbox', { name: 'HDL source code' }).inputValue(), new RegExp(`entity ${top} is`));
- }
  await page.reload();
- assert.equal(await page.getByRole('textbox', { name: 'Top module or entity' }).inputValue(), 'register4');
+ assert.equal(await page.getByRole('textbox', { name: 'Top module' }).inputValue(), 'dual_port_ram_asynchronous_behavioral');
+ assert.match(await editor.inputValue(), /reg \[DATA_WIDTH-1:0\] mem/);
  await page.getByRole('tab', { name: 'Schematic' }).click();
  await page.getByRole('tab', { name: 'Schematic' }).focus();
  await page.keyboard.press('ArrowRight');
  assert.equal(await page.getByRole('tab', { name: 'Netlist' }).getAttribute('aria-selected'), 'true');
+ const migration = await browser.newPage();
+ await migration.addInitScript(() => {
+  if (!localStorage.getItem('hdl-explorer')) localStorage.setItem('hdl-explorer', JSON.stringify({ language: 'VHDL', drafts: { Verilog: { source: 'module saved; endmodule', top: 'saved' }, VHDL: { source: '-- previous draft', top: 'legacy' } } }));
+ });
+ await migration.goto(`http://127.0.0.1:${server.address().port}/`);
+ await migration.waitForFunction(() => document.querySelector('textarea').value.includes('module saved'));
+ assert.equal(await migration.getByRole('textbox', { name: 'Top module' }).inputValue(), 'saved');
+ await migration.getByRole('textbox', { name: 'Top module' }).fill('saved_again');
+ await migration.waitForFunction(() => JSON.parse(localStorage.getItem('hdl-explorer')).drafts.Verilog.top === 'saved_again');
+ assert.equal(await migration.evaluate(() => JSON.parse(localStorage.getItem('hdl-explorer')).drafts.VHDL.source), '-- previous draft');
+ await migration.close();
  const blocked = await browser.newPage();
  await blocked.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('Storage blocked'); }; });
  await blocked.goto(`http://127.0.0.1:${server.address().port}/`);
  await blocked.getByRole('alert').getByText(/could not be saved/i).waitFor();
  await blocked.close();
- console.log('Browser synthesis, diagnostics, persistence, storage errors, keyboard tabs, language switching, and examples passed.');
+ console.log('Browser synthesis, diagnostics, persistence, storage errors, keyboard tabs, draft migration, and examples passed.');
 } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
