@@ -24,7 +24,7 @@ self.fetch = async (input, options) => {
 
 const yosys = import('./yosys/bundle.js');
 
-self.onmessage = async ({ data: { source, top } }) => {
+self.onmessage = async ({ data: { files: sourceFiles, top } }) => {
   let diagnostics = '';
   const decoder = new TextDecoder();
   let pending = '';
@@ -43,9 +43,11 @@ self.onmessage = async ({ data: { source, top } }) => {
   };
   try {
     if (!/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(top)) throw new Error('Enter a valid simple Verilog top module name.');
-    const script = `read_verilog input.v; hierarchy -check -top ${top}; proc; opt; write_verilog -noattr output.v; flatten; opt; write_json circuit.json`;
+    if (!Array.isArray(sourceFiles) || !sourceFiles.length || sourceFiles.some(file => !file || !/^[a-zA-Z_][a-zA-Z0-9_-]*\.v$/.test(file.name) || typeof file.source !== 'string') || new Set(sourceFiles.map(file => file.name)).size !== sourceFiles.length) throw new Error('Invalid source files.');
+    const sources = Object.fromEntries(sourceFiles.map(file => [file.name, file.source]));
+    const script = `read_verilog ${sourceFiles.map(file => file.name).join(' ')}; hierarchy -check -top ${top}; proc; opt; write_verilog -noattr output.v; flatten; opt; write_json circuit.json`;
     const { runYosys } = await yosys;
-    const files = await runYosys(['-Q', '-T', '-p', script], { 'input.v': source }, { stdout: collect, stderr: collect, fetchProgress: () => {} });
+    const files = await runYosys(['-Q', '-T', '-p', script], sources, { stdout: collect, stderr: collect, fetchProgress: () => {} });
     const tail = decoder.decode();
     diagnostics += tail; pending += tail; flushProgress();
     self.postMessage({ type: 'complete', netlist: files['output.v'], circuit: files['circuit.json'], diagnostics });
